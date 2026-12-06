@@ -57,7 +57,7 @@ export class ResourcesService {
       resourceData = await this.fetchWordPressPost(sourceUrl);
     }
     if (YoutubeCategories.includes(category)) {
-      if (!sourceUrl.includes('youtube')) {
+      if (!/(?:youtube\.com|youtu\.be)/i.test(sourceUrl)) {
         throw new BadRequestException('sourceUrl for ' + category + ' must be a youtube link');
       }
       resourceData = await this.fetchYouTubeVideo(sourceUrl);
@@ -243,12 +243,42 @@ export class ResourcesService {
     }
   }
 
+  private extractYouTubeVideoId(url: string): string | null {
+    if (!url) return null;
+    const trimmed = url.trim();
+    if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+      if (host === 'youtu.be') {
+        const id = parsed.pathname.split('/').filter(Boolean)[0]?.split(/[&?#]/)[0];
+        if (id && /^[a-zA-Z0-9_-]{11}$/.test(id)) return id;
+      }
+      if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
+        const vParam = parsed.searchParams.get('v')?.split(/[&?#]/)[0];
+        if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
+        const parts = parsed.pathname.split('/').filter(Boolean);
+        if (parts.length >= 2 && ['embed', 'live', 'shorts', 'v'].includes(parts[0])) {
+          const id = parts[1].split(/[&?#]/)[0];
+          if (id && /^[a-zA-Z0-9_-]{11}$/.test(id)) return id;
+        }
+      }
+    } catch {
+      // fallback to regex below
+    }
+    const match = trimmed.match(/(?:v=|youtu\.be\/|\/embed\/|\/live\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+    return match?.[1] || null;
+  }
+
   private async fetchYouTubeVideo(url: string): Promise<Partial<Resource>> {
-    const videoId = url.split('v=')[1];
+    const videoId = this.extractYouTubeVideoId(url);
+    if (!videoId) {
+      throw new BadRequestException('Invalid YouTube URL. Could not extract video ID.');
+    }
     const apiKey = this.config.get('YOUTUBE_API_KEY');
     const apiUrl = this.config.get('YOUTUBE_API_BASE_URL');
     const response = await axios.get(`${apiUrl}&id=${videoId}&key=${apiKey}`);
-    const video = response.data.items[0].snippet;
+    const video = response.data?.items?.[0]?.snippet;
 
     if (!video) {
       throw new NotFoundException('No YouTube video on CMDA with such URL');
@@ -258,8 +288,8 @@ export class ResourcesService {
       title: video.title,
       description: video.description,
       slug: videoId,
-      featuredImage: video.thumbnails.high.url,
-      sourceUrl: url,
+      featuredImage: video.thumbnails?.high?.url || video.thumbnails?.default?.url || '',
+      sourceUrl: `https://www.youtube.com/watch?v=${videoId}`,
       tags: video.tags || [],
       author: {
         name: video.channelTitle,
