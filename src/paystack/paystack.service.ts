@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { IPaystackInitTransaction } from './paystack.interface';
+import { formatPaystackGatewayMessage } from './paystack-response-codes';
 
 @Injectable()
 export class PaystackService {
@@ -42,6 +43,10 @@ export class PaystackService {
           'Content-Type': 'application/json',
         },
       });
+
+      if (response.data?.data) {
+        response.data.data.friendly_message = formatPaystackGatewayMessage(response.data.data);
+      }
 
       return response.data;
     } catch (error) {
@@ -119,6 +124,69 @@ export class PaystackService {
         statusText: error.response?.statusText,
         data: error.response?.data,
         url: error.config?.url,
+      });
+      throw error;
+    }
+  }
+
+  async listWebhookEvents(params: {
+    page?: number;
+    perPage?: number;
+    event?: string;
+    status?: string;
+    from?: string;
+    to?: string;
+  } = {}) {
+    try {
+      const apiUrl = this.configService.get('PAYSTACK_API_URL');
+      const apiKey = this.configService.get('PAYSTACK_API_KEY');
+
+      const response = await axios.get(`${apiUrl}/integration/webhooks/events`, {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        params: {
+          page: params.page || 1,
+          perPage: params.perPage || 25,
+          ...(params.event ? { event: params.event } : {}),
+          ...(params.status ? { status: params.status } : {}),
+          ...(params.from ? { from: params.from } : {}),
+          ...(params.to ? { to: params.to } : {}),
+        },
+      });
+      return response.data;
+    } catch (error) {
+      console.error('Paystack Webhook Events Error:', {
+        message: error.message,
+        status: error.response?.status,
+        data: error.response?.data,
+      });
+      throw error;
+    }
+  }
+
+  async resendWebhookEvents(ids: string[]) {
+    try {
+      const apiUrl = this.configService.get('PAYSTACK_API_URL');
+      const apiKey = this.configService.get('PAYSTACK_API_KEY');
+
+      const response = await axios.post(
+        `${apiUrl}/integration/webhooks/events/resend`,
+        { ids },
+        {
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+      return response.data;
+    } catch (error) {
+      console.error('Paystack Webhook Resend Error:', {
+        message: error.message,
+        status: error.response?.status,
+        data: error.response?.data,
       });
       throw error;
     }

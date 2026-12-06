@@ -941,7 +941,11 @@ export class EventsService {
       data:
         user.role === UserRole.GLOBALNETWORK && event.conferenceConfig?.usePayPalForGlobal
           ? transaction
-          : { checkout_url: transaction.data.authorization_url },
+          : {
+              checkout_url: transaction.data.authorization_url,
+              access_code: transaction.data.access_code,
+              reference: transaction.data.reference,
+            },
     };
   }
   private getCurrentRegistrationPeriod(event: any): RegistrationPeriod {

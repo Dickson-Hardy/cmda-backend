@@ -290,7 +290,11 @@ export class OrdersService {
         transaction.data.reference,
       );
 
-      transaction = { checkout_url: transaction.data.authorization_url };
+      transaction = {
+        checkout_url: transaction.data.authorization_url,
+        access_code: transaction.data.access_code,
+        reference: transaction.data.reference,
+      };
     }
 
     return {

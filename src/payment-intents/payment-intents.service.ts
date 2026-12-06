@@ -120,14 +120,24 @@ export class PaymentIntentsService {
     return this.model.findOne({ providerReference: reference, user: userId });
   }
 
-  async listForUser(userId: string, query: PaginationQueryDto) {
+  async listForUser(
+    userId: string,
+    query: PaginationQueryDto & { context?: string; status?: string },
+  ) {
     const page = Number(query.page) || 1;
     const limit = Number(query.limit) || 10;
     const skip = (page - 1) * limit;
 
     const filter: Record<string, any> = { user: userId };
     if (query.searchBy) {
-      filter.intentCode = { $regex: escapeRegex(query.searchBy), $options: 'i' };
+      const regex = { $regex: escapeRegex(query.searchBy), $options: 'i' };
+      filter.$or = [{ intentCode: regex }, { providerReference: regex }, { context: regex }];
+    }
+    if (query.context) {
+      filter.context = query.context;
+    }
+    if (query.status) {
+      filter.status = query.status;
     }
 
     const [items, totalItems] = await Promise.all([

@@ -6,8 +6,9 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { AllUserRoles } from '../users/user.constant';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IJwtPayload } from '../_global/interface/jwt-payload';
-import { PaginationQueryDto } from '../_global/dto/pagination-query.dto';
+import { ListPaymentIntentsQueryDto } from './dto/list-payment-intents-query.dto';
 import { PaystackService } from '../paystack/paystack.service';
+import { formatPaystackGatewayMessage } from '../paystack/paystack-response-codes';
 import {
   PaymentIntent,
   PaymentIntentContext,
@@ -36,7 +37,10 @@ export class PaymentIntentsController {
   @Roles(AllUserRoles)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Fetch payment intents created by the authenticated user' })
-  async findMyIntents(@Req() req: { user: IJwtPayload }, @Query() query: PaginationQueryDto) {
+  async findMyIntents(
+    @Req() req: { user: IJwtPayload },
+    @Query() query: ListPaymentIntentsQueryDto,
+  ) {
     const result = await this.paymentIntentsService.listForUser(req.user.id, query);
     return {
       success: true,
@@ -107,15 +111,24 @@ export class PaymentIntentsController {
         } else {
           const verification = await this.paystackService.verifyTransaction(reference);
           const providerStatus = verification?.data?.status;
+          const friendlyMessage = formatPaystackGatewayMessage(verification?.data);
           if (verification.status && providerStatus === 'success') {
             await this.paymentIntentsService.markAsSuccessful(intent.id, verification.data);
             await this.dispatchContextSync(intent, reference);
+          } else if (['failed', 'abandoned', 'reversed'].includes(String(providerStatus || '').toLowerCase())) {
+            await this.paymentIntentsService.markAsFailed(intent.id, {
+              ...verification?.data,
+              friendly_message: friendlyMessage,
+            });
           }
           outcomes.push({
             intentId: intent.id,
             intentCode: intent.intentCode,
             reference,
             providerStatus,
+            friendlyMessage,
+            gatewayResponseCode:
+              verification?.data?.gateway_response_code || verification?.data?.response_code,
           });
         }
       } catch (error) {

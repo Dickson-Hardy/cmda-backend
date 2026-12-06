@@ -544,7 +544,11 @@ export class SubscriptionsService {
       data:
         user.role === UserRole.GLOBALNETWORK
           ? transaction
-          : { checkout_url: transaction.data.authorization_url },
+          : {
+              checkout_url: transaction.data.authorization_url,
+              access_code: transaction.data.access_code,
+              reference: transaction.data.reference,
+            },
     };
   }
   async create(

@@ -13,6 +13,7 @@ import { ChangeAdminPasswordDto } from './dto/change-admin-password.dto';
 import { ForgotPasswordDto } from '../auth/dto/forgot-password.dto';
 import { ResetPasswordDto } from '../auth/dto/reset-password.dto';
 import { PaystackService } from '../paystack/paystack.service';
+import { ResendWebhookEventsDto } from '../paystack/dto/resend-webhook-events.dto';
 import { BulkEmailService } from './bulk-email.service';
 import { SendBulkEmailDto } from './dto/send-bulk-email.dto';
 import { GetEmailLogsDto } from './dto/get-email-logs.dto';
@@ -139,6 +140,32 @@ export class AdminController {
       page ? Number(page) : 1,
       perPage ? Number(perPage) : 50,
     );
+  }
+
+  @Get('paystack/webhook-events')
+  @Roles(AllAdminRoles)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List recent Paystack webhook events (Paystack Webhook Events API)' })
+  async listPaystackWebhookEvents(
+    @Query('page') page?: number,
+    @Query('perPage') perPage?: number,
+    @Query('event') event?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.paystackService.listWebhookEvents({
+      page: page ? Number(page) : 1,
+      perPage: perPage ? Number(perPage) : 25,
+      event,
+      status,
+    });
+  }
+
+  @Post('paystack/webhook-events/resend')
+  @Roles(AllAdminRoles)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Resend specific Paystack webhook event IDs' })
+  async resendPaystackWebhookEvents(@Body() body: ResendWebhookEventsDto) {
+    return this.paystackService.resendWebhookEvents(body.ids);
   }
 
   @Post('emails/bulk-send')

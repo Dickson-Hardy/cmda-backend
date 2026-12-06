@@ -5,6 +5,7 @@ import {
   Headers,
   HttpException,
   HttpStatus,
+  Optional,
   Req,
 } from '@nestjs/common';
 import { Request } from 'express';
@@ -15,7 +16,9 @@ import { DonationsService } from '../donations/donations.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { EventsService } from '../events/events.service';
 import { OrdersService } from '../orders/orders.service';
+import { PaymentIntentsService } from '../payment-intents/payment-intents.service';
 import { PaystackWebhookDto } from './dto/paystack-webhook.dto';
+import { formatPaystackGatewayMessage } from './paystack-response-codes';
 
 @Controller('paystack')
 export class PaystackController {
@@ -27,6 +30,7 @@ export class PaystackController {
     private subscriptionsService: SubscriptionsService,
     private eventsService: EventsService,
     private ordersService: OrdersService,
+    @Optional() private paymentIntentsService?: PaymentIntentsService,
   ) {
     this.secret = this.configService.get<string>('PAYSTACK_API_KEY') || '';
   }
@@ -71,6 +75,37 @@ export class PaystackController {
           // Extract user ID from metadata if available, otherwise use null
           const userId = payload.data?.metadata?.userId || null;
           await this.ordersService.create(userId, { reference, source: 'PAYSTACK' });
+        }
+      } else if (
+        (payload.event === 'bank.transfer.rejected' || payload.event === 'charge.failed') &&
+        this.paymentIntentsService
+      ) {
+        const reference = payload.data?.reference;
+        const intentId = payload.data?.metadata?.intentId;
+        const intent =
+          (intentId ? await this.paymentIntentsService.findById(intentId) : null) ||
+          (reference ? await this.paymentIntentsService.findByReference(reference) : null);
+
+        if (intent) {
+          const friendlyMessage =
+            payload.event === 'bank.transfer.rejected'
+              ? formatPaystackGatewayMessage({
+                  ...payload.data,
+                  gateway_response:
+                    payload.data?.reason ||
+                    payload.data?.gateway_response ||
+                    'Bank transfer was rejected. Please verify the exact transfer amount and try again.',
+                })
+              : formatPaystackGatewayMessage(payload.data);
+
+          await this.paymentIntentsService.markAsFailed(intent.id, {
+            event: payload.event,
+            gateway_response: payload.data?.gateway_response || payload.data?.reason,
+            gateway_response_code:
+              payload.data?.gateway_response_code || payload.data?.response_code,
+            friendly_message: friendlyMessage,
+            channel: payload.data?.channel,
+          });
         }
       }
 
