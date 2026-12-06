@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { IJwtPayload } from '../_global/interface/jwt-payload';
 import { NotificationsService } from './notifications.service';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -9,6 +9,8 @@ import { Public } from '../auth/decorators/public.decorator';
 import { WebPushService } from './web-push.service';
 import { RegisterWebPushDto } from './dto/register-web-push.dto';
 import { RemoveWebPushDto } from './dto/remove-web-push.dto';
+import { PwaInstallService } from './pwa-install.service';
+import { ReportPwaInstallDto } from './dto/report-pwa-install.dto';
 
 @ApiTags('Notifications')
 @Controller('notifications')
@@ -17,7 +19,31 @@ export class NotificationsController {
     private readonly notificationService: NotificationsService,
     private readonly pushTokenService: PushTokenService,
     private readonly webPushService: WebPushService,
+    private readonly pwaInstallService: PwaInstallService,
   ) {}
+
+  @Public()
+  @Post('pwa-install')
+  @ApiOperation({ summary: 'Record an anonymous PWA install or standalone session' })
+  @ApiBody({ type: ReportPwaInstallDto })
+  async recordAnonymousPwaInstall(
+    @Body() dto: ReportPwaInstallDto,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.pwaInstallService.recordInstall(dto, undefined, userAgent);
+  }
+
+  @Post('pwa-install/me')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Record a logged-in member PWA install or standalone session' })
+  @ApiBody({ type: ReportPwaInstallDto })
+  async recordMemberPwaInstall(
+    @Req() req: { user: IJwtPayload },
+    @Body() dto: ReportPwaInstallDto,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.pwaInstallService.recordInstall(dto, req.user.id, userAgent);
+  }
 
   @Public()
   @Get('push-vapid-public-key')

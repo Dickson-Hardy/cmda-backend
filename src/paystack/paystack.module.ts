@@ -6,6 +6,7 @@ import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { EventsModule } from '../events/events.module';
 import { OrdersModule } from '../orders/orders.module';
 import { PaymentIntentsModule } from '../payment-intents/payment-intents.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { PaymentIntentsModule } from '../payment-intents/payment-intents.module'
     forwardRef(() => EventsModule),
     forwardRef(() => OrdersModule),
     forwardRef(() => PaymentIntentsModule),
+    forwardRef(() => NotificationsModule),
   ],
   providers: [PaystackService],
   exports: [PaystackService],

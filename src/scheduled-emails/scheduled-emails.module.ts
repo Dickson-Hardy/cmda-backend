@@ -5,6 +5,7 @@ import { ScheduledEmailsController } from './scheduled-emails.controller';
 import { User, UserSchema } from '../users/schema/users.schema';
 import { Event, EventSchema } from '../events/events.schema';
 import { EmailModule } from '../email/email.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import {
   ScheduledEmailSend,
   ScheduledEmailSendSchema,
@@ -18,6 +19,7 @@ import {
       { name: ScheduledEmailSend.name, schema: ScheduledEmailSendSchema },
     ]),
     EmailModule,
+    NotificationsModule,
   ],
   controllers: [ScheduledEmailsController],
   providers: [ScheduledEmailsService],

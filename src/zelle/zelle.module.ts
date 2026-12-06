@@ -7,6 +7,7 @@ import { Donation, DonationShema } from '../donations/donation.schema';
 import { PaymentIntentsModule } from '../payment-intents/payment-intents.module';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { CloudinaryModule } from '../cloudinary/cloudinary.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { ZelleController } from './zelle.controller';
 import { ZelleService } from './zelle.service';
 @Module({
@@ -20,6 +21,7 @@ import { ZelleService } from './zelle.service';
     PaymentIntentsModule,
     SubscriptionsModule,
     CloudinaryModule,
+    NotificationsModule,
   ],
   controllers: [ZelleController],
   providers: [ZelleService],

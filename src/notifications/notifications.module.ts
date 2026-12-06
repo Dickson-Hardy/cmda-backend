@@ -15,6 +15,8 @@ import { NotificationOutbox, NotificationOutboxSchema } from './notification-out
 import { PushDelivery, PushDeliverySchema } from './push-delivery.schema';
 import { WebPushSubscription, WebPushSubscriptionSchema } from './web-push-subscription.schema';
 import { WebPushService } from './web-push.service';
+import { PwaInstallation, PwaInstallationSchema } from './pwa-installation.schema';
+import { PwaInstallService } from './pwa-install.service';
 
 @Module({
   imports: [
@@ -27,6 +29,7 @@ import { WebPushService } from './web-push.service';
       { name: NotificationOutbox.name, schema: NotificationOutboxSchema },
       { name: PushDelivery.name, schema: PushDeliverySchema },
       { name: WebPushSubscription.name, schema: WebPushSubscriptionSchema },
+      { name: PwaInstallation.name, schema: PwaInstallationSchema },
     ]),
   ],
   controllers: [NotificationsController],
@@ -35,6 +38,7 @@ import { WebPushService } from './web-push.service';
     NotificationsService,
     PushTokenService,
     WebPushService,
+    PwaInstallService,
     AdminNotificationService,
     NotificationDispatcherService,
   ],
@@ -43,6 +47,7 @@ import { WebPushService } from './web-push.service';
     NotificationsService,
     PushTokenService,
     WebPushService,
+    PwaInstallService,
     AdminNotificationService,
     NotificationDispatcherService,
   ],

@@ -71,23 +71,23 @@ export class AdminNotificationService {
     );
     const tokens = targetedUsers.flatMap((user) => user.tokens);
 
-    if (!tokens.length) {
-      this.logger.warn(`No push tokens found for chat message ${params.messageId}`);
-      return { total: 0, delivered: 0, failed: 0 };
-    }
-
     const pushData = {
       type: 'message_received',
       messageId: params.messageId,
       senderId: params.senderId,
       senderName: params.senderName,
     };
-    const results = await this.sendPushNotifications(
-      tokens,
-      `New message from ${params.senderName}`,
-      'You have a new private message. Open CMDA to read it.',
-      pushData,
-    );
+
+    // Deliver to Expo mobile tokens when present, and ALWAYS attempt Web Push
+    // so PWA-only users without a native mobile token still receive drawer alerts.
+    const results = tokens.length
+      ? await this.sendPushNotifications(
+          tokens,
+          `New message from ${params.senderName}`,
+          'You have a new private message. Open CMDA to read it.',
+          pushData,
+        )
+      : [];
 
     const webPushDelivered = await this.webPushService.sendToUser(
       params.userId,
@@ -96,6 +96,10 @@ export class AdminNotificationService {
       pushData,
       'newMessage',
     );
+
+    if (!tokens.length && !webPushDelivered) {
+      this.logger.warn(`No push tokens or web subscriptions found for chat message ${params.messageId}`);
+    }
 
     return {
       total: results.length + webPushDelivered,

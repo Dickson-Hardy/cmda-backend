@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -19,6 +20,7 @@ import { User } from '../users/schema/users.schema';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { EmailService } from '../email/email.service';
 import { PushTokenService } from '../notifications/push-token.service';
+import { WebPushService } from '../notifications/web-push.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/notification.constant';
 
@@ -37,6 +39,7 @@ export class CommentsReactionsService {
     private readonly emailService: EmailService,
     private readonly pushTokenService: PushTokenService,
     private readonly notificationsService: NotificationsService,
+    @Optional() private readonly webPushService?: WebPushService,
   ) {}
 
   async createComment(
@@ -412,19 +415,30 @@ export class CommentsReactionsService {
 
         const results: boolean[] = [];
         if (wantsPush) {
-          results.push(
-            await this.pushTokenService.sendToUser(
+          const reminderData = {
+            type: 'event_reminder',
+            eventId: event._id.toString(),
+            slug: event.slug,
+          };
+          const [expoSent, webPushCount] = await Promise.all([
+            this.pushTokenService.sendToUser(
               user._id.toString(),
               title,
               body,
-              {
-                type: 'event_reminder',
-                eventId: event._id.toString(),
-                slug: event.slug,
-              },
+              reminderData,
               'reminders',
             ),
-          );
+            this.webPushService
+              ? this.webPushService.sendToUser(
+                  user._id.toString(),
+                  title,
+                  body,
+                  reminderData,
+                  'reminders',
+                )
+              : Promise.resolve(0),
+          ]);
+          results.push(Boolean(expoSent) || webPushCount > 0);
         }
         if (wantsEmail) {
           const result = await this.emailService.sendReminderEmail({

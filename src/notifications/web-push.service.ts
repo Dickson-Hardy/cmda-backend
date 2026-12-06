@@ -143,6 +143,24 @@ export class WebPushService {
     return true;
   }
 
+  private buildTag(data: Record<string, unknown>): string {
+    const candidate =
+      data.notificationId ||
+      data.messageId ||
+      data.paymentId ||
+      data.orderId ||
+      data.subscriptionId ||
+      data.donationId ||
+      data.eventId ||
+      data.volunteerId ||
+      data.trainingId;
+    const type = typeof data.type === 'string' && data.type ? data.type : 'notice';
+    if (typeof candidate === 'string' && candidate) {
+      return `cmda-${type}-${candidate}`;
+    }
+    return `cmda-${type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
   private async deliver(
     subscription: StoredSubscription,
     title: string,
@@ -154,7 +172,7 @@ export class WebPushService {
       body,
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
-      tag: 'cmda-notification',
+      tag: this.buildTag(data),
       url: this.targetUrl(data),
       data,
     });
@@ -166,7 +184,7 @@ export class WebPushService {
           keys: { p256dh: subscription.p256dh, auth: subscription.auth },
         },
         payload,
-        { TTL: 60, urgency: 'normal' },
+        { TTL: 86400, urgency: 'normal' },
       );
       return 1;
     } catch (error) {
@@ -192,11 +210,17 @@ export class WebPushService {
     if (typeof data.orderId === 'string' && data.orderId) {
       return `/dashboard/store/orders/${data.orderId}`;
     }
-    if (['payment', 'payment_reminder', 'subscription', 'donation'].includes(String(data.type))) {
+    if (
+      ['payment', 'payment_reminder', 'payment_failed', 'subscription', 'donation', 'zelle'].includes(
+        String(data.type),
+      )
+    ) {
       return '/dashboard/payments';
     }
     if (data.type === 'volunteer') return '/dashboard/jobs/my-applications';
-    if (['message', 'reply'].includes(String(data.type))) return '/dashboard/messaging';
+    if (['message', 'message_received', 'reply'].includes(String(data.type))) {
+      return '/dashboard/messaging';
+    }
     return '/dashboard/notifications';
   }
 }

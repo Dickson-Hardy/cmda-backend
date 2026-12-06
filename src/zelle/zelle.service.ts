@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -16,6 +17,8 @@ import {
 } from '../payment-intents/payment-intent.schema';
 import { PaymentIntentsService } from '../payment-intents/payment-intents.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
+import { NotificationType } from '../notifications/notification.constant';
 import { User } from '../users/schema/users.schema';
 import { UserRole } from '../users/user.constant';
 import { Donation } from '../donations/donation.schema';
@@ -31,6 +34,7 @@ export class ZelleService {
     @InjectModel(Donation.name) private donations: Model<Donation>,
     private paymentIntents: PaymentIntentsService,
     private subscriptions: SubscriptionsService,
+    @Optional() private notificationDispatcher?: NotificationDispatcherService,
   ) {}
 
   async getSettings(admin = false) {
@@ -162,6 +166,15 @@ export class ZelleService {
       await cloudinary.uploader.destroy(publicId, { type: 'authenticated' });
       throw new ConflictException('This payment has already been submitted');
     }
+    void this.notificationDispatcher?.notify({
+      userId,
+      type: NotificationType.PAYMENT,
+      title: 'Zelle receipt submitted',
+      body: `Your Zelle transfer proof (${updated.transferReference}) has been received and is awaiting admin review.`,
+      idempotencyKey: `zelle:${updated._id}:submitted:${updated.transferReference}`,
+      preference: 'payments',
+      data: { paymentId: updated.providerReference, intentId: String(updated._id) },
+    });
     return updated;
   }
 
@@ -252,7 +265,7 @@ export class ZelleService {
           );
         } else throw new BadRequestException('Unsupported Zelle payment type');
       }
-      return await this.intents.findByIdAndUpdate(
+      const reviewed = await this.intents.findByIdAndUpdate(
         id,
         {
           status:
@@ -265,6 +278,29 @@ export class ZelleService {
         },
         { new: true },
       );
+
+      const intentUserId = intent.user ? String(intent.user) : null;
+      if (intentUserId && this.notificationDispatcher) {
+        const isApproved = dto.decision === 'approve';
+        const kindLabel =
+          intent.context === PaymentIntentContext.DONATION ? 'donation' : 'membership';
+        void this.notificationDispatcher.notify({
+          userId: intentUserId,
+          type:
+            intent.context === PaymentIntentContext.DONATION
+              ? NotificationType.DONATION
+              : NotificationType.SUBSCRIPTION,
+          title: isApproved ? 'Zelle payment approved' : 'Zelle payment needs attention',
+          body: isApproved
+            ? `Your $${intent.amount} Zelle ${kindLabel} payment has been verified and credited.`
+            : `Your $${intent.amount} Zelle transfer could not be verified: ${dto.note.trim()}`,
+          idempotencyKey: `zelle:${id}:reviewed:${dto.decision}`,
+          preference: 'payments',
+          data: { paymentId: intent.providerReference, intentId: id },
+        });
+      }
+
+      return reviewed;
     } catch (error) {
       await this.intents.findByIdAndUpdate(id, { status: PaymentIntentStatus.AWAITING_REVIEW });
       throw error;

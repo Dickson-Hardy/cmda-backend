@@ -1796,6 +1796,23 @@ export class EventsService {
         }
       }
 
+      if (userId && this.notificationDispatcher) {
+        void this.notificationDispatcher.notify({
+          userId: String(userId),
+          type: NotificationType.PAYMENT,
+          title: event.isConference ? 'Conference payment confirmed' : 'Event payment confirmed',
+          body: `Your payment for ${event.name} has been confirmed.`,
+          idempotencyKey: `event:${event._id}:payment:${reference}`,
+          preference: 'payments',
+          data: {
+            paymentId: reference,
+            eventId: event._id.toString(),
+            slug: event.slug,
+            eventSlug: event.slug,
+          },
+        });
+      }
+
       return {
         success: true,
         message: `Payment confirmed and registered for ${event.isConference ? 'conference' : 'event'}`,

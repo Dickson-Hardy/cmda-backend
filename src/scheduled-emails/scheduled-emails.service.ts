@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -6,6 +6,8 @@ import { User } from '../users/schema/users.schema';
 import { Event } from '../events/events.schema';
 import { EmailService } from '../email/email.service';
 import { RabbitMqService } from '../queue/rabbitmq.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
+import { NotificationType } from '../notifications/notification.constant';
 import { ScheduledEmailSend } from './scheduled-email-send.schema';
 import { BIRTHDAY_EMAIL_TEMPLATE } from '../email/templates/birthday.template';
 import { SUBSCRIPTION_RENEWAL_REMINDER_TEMPLATE } from '../email/templates/subscription-renewal-reminder.template';
@@ -29,6 +31,7 @@ export class ScheduledEmailsService implements OnModuleInit {
     private scheduledSendModel: Model<ScheduledEmailSend>,
     private emailService: EmailService,
     private rabbitMq: RabbitMqService,
+    @Optional() private notificationDispatcher?: NotificationDispatcherService,
   ) {}
 
   async onModuleInit() {
@@ -193,6 +196,14 @@ export class ScheduledEmailsService implements OnModuleInit {
 
           if (outcome === 'sent') {
             this.logger.log(`Birthday email sent to ${user.email}`);
+            void this.notificationDispatcher?.notify({
+              userId: user._id.toString(),
+              type: NotificationType.ANNOUNCEMENT,
+              title: `Happy Birthday, ${user.firstName || 'Member'}!`,
+              body: 'Warm birthday wishes from the CMDA Nigeria family.',
+              idempotencyKey: `birthday:${user._id}:${currentYear}`,
+              preference: 'announcements',
+            });
           }
         } catch (error) {
           this.logger.error(`Failed to send birthday email to ${user.email}:`, error);
@@ -275,6 +286,14 @@ export class ScheduledEmailsService implements OnModuleInit {
 
             if (outcome === 'sent') {
               this.logger.log(`Renewal reminder sent to ${user.email} (${days} days)`);
+              void this.notificationDispatcher?.notify({
+                userId: user._id.toString(),
+                type: NotificationType.PAYMENT_REMINDER,
+                title: `Membership expires in ${days} day${days !== 1 ? 's' : ''}`,
+                body: `Your CMDA Nigeria subscription expires on ${formattedDate}. Tap to renew easily.`,
+                idempotencyKey: `subscription-reminder:${user._id}:${days}:${expiryDate.toISOString().slice(0, 10)}`,
+                preference: 'reminders',
+              });
             }
           } catch (error) {
             this.logger.error(`Failed to send reminder to ${user.email}:`, error);
@@ -423,6 +442,15 @@ export class ScheduledEmailsService implements OnModuleInit {
                 this.logger.log(
                   `Event reminder sent to ${user.email} for ${event.name} (${days} days)`,
                 );
+                void this.notificationDispatcher?.notify({
+                  userId: user._id.toString(),
+                  type: NotificationType.EVENT_REMINDER,
+                  title: `${event.name} is in ${timeUntilEvent}`,
+                  body: `Starts ${formattedDate} at ${formattedTime}. Tap to view event details.`,
+                  idempotencyKey: `scheduled-event-reminder:${event._id}:${user._id}:${days}`,
+                  preference: 'reminders',
+                  data: { eventId: event._id.toString(), slug: event.slug, eventSlug: event.slug },
+                });
               }
             } catch (error) {
               const user = registeredUser.userId as any;
