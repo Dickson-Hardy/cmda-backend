@@ -860,17 +860,6 @@ export class EventsService {
     if (amount <= 0) {
       throw new BadRequestException('This registration does not require online payment');
     }
-    void this.notificationDispatcher?.notifyMany(
-      (event.registeredUsers || []).map((registration: any) => ({
-        userId: registration.userId.toString(),
-        type: NotificationType.EVENT,
-        title: 'Event cancelled',
-        body: `${event.name} has been cancelled.`,
-        idempotencyKey: `event:${event._id}:cancelled`,
-        preference: 'events',
-        data: { eventId: event._id.toString(), slug: event.slug, eventSlug: event.slug },
-      })),
-    );
 
     if (user.role === UserRole.GLOBALNETWORK) {
       // Check if conference is configured to use PayPal for global network

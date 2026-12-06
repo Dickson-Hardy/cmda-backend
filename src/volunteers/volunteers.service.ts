@@ -112,6 +112,42 @@ export class VolunteersService {
     };
   }
 
+  async deleteJob(id: string): Promise<ISuccessResponse> {
+    const job = await this.volunteerJobModel.findByIdAndDelete(id);
+    if (!job) throw new NotFoundException('Volunteer job not found');
+    await this.volunteerShiftModel.deleteMany({ job: new Types.ObjectId(id) });
+    return {
+      success: true,
+      message: 'Volunteer job deleted successfully',
+      data: { id },
+    };
+  }
+
+  async getJobStats(): Promise<ISuccessResponse> {
+    const [totalJobs, activeJobs, inactiveJobs, jobsWithApplicants] = await Promise.all([
+      this.volunteerJobModel.countDocuments(),
+      this.volunteerJobModel.countDocuments({ isActive: true }),
+      this.volunteerJobModel.countDocuments({ isActive: false }),
+      this.volunteerJobModel.aggregate([
+        { $project: { count: { $size: { $ifNull: ['$applicants', []] } } } },
+        { $group: { _id: null, totalApplicants: { $sum: '$count' } } },
+      ]),
+    ]);
+
+    return {
+      success: true,
+      message: 'Volunteer job statistics fetched successfully',
+      data: {
+        totalJobs,
+        activeJobs,
+        inactiveJobs,
+        totalOpen: activeJobs,
+        totalClosed: inactiveJobs,
+        totalApplicants: jobsWithApplicants[0]?.totalApplicants || 0,
+      },
+    };
+  }
+
   async applyForJob(userId: string, jobId: string): Promise<ISuccessResponse> {
     const job = await this.volunteerJobModel.findById(jobId).lean();
     if (!job) throw new NotFoundException('Volunteer job not found');

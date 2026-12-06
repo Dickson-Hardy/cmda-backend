@@ -13,6 +13,7 @@ import { EmailModule } from '../email/email.module';
 import { PaypalModule } from '../paypal/paypal.module';
 import { PaymentIntentsModule } from '../payment-intents/payment-intents.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { ReceiptSettingsModule } from '../receipt-settings/receipt-settings.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     forwardRef(() => PaypalModule),
     forwardRef(() => PaymentIntentsModule),
     NotificationsModule,
+    ReceiptSettingsModule,
   ],
   controllers: [SubscriptionsController],
   providers: [SubscriptionsService, ReceiptService, ReceiptHtmlService, ReceiptPdfService],

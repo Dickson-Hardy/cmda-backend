@@ -5,7 +5,7 @@ import { AllAdminRoles } from './admin.constant';
 import { IJwtPayload } from '../_global/interface/jwt-payload';
 import { AdminNotificationService } from '../notifications/admin-notification.service';
 import { CreateAdminNotificationDto } from '../notifications/dto/create-admin-notification.dto';
-import { PaginationQueryDto } from '../_global/dto/pagination-query.dto';
+import { AdminNotificationHistoryQueryDto } from '../notifications/dto/admin-notification-history-query.dto';
 
 @ApiTags('Admin Notifications')
 @Controller('admin/notifications')
@@ -28,7 +28,7 @@ export class AdminNotificationsController {
   @Roles(AllAdminRoles)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get notification history with pagination' })
-  async getHistory(@Query() query: PaginationQueryDto) {
+  async getHistory(@Query() query: AdminNotificationHistoryQueryDto) {
     return this.adminNotificationService.getHistory(query);
   }
 

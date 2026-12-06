@@ -603,19 +603,31 @@ export class AdminNotificationService {
   /**
    * Get notification history with pagination
    */
-  async getHistory(query: PaginationQueryDto): Promise<ISuccessResponse> {
-    const { limit, page } = query;
+  async getHistory(
+    query: PaginationQueryDto & { type?: string; startDate?: string; endDate?: string },
+  ): Promise<ISuccessResponse> {
+    const { limit, page, type, startDate, endDate } = query;
     const perPage = Number(limit) || 10;
     const currentPage = Number(page) || 1;
 
+    const filter: Record<string, any> = {};
+    if (type) {
+      filter.type = type;
+    }
+    if (startDate || endDate) {
+      filter.createdAt = {};
+      if (startDate) filter.createdAt.$gte = new Date(startDate);
+      if (endDate) filter.createdAt.$lte = new Date(endDate);
+    }
+
     const notifications = await this.adminNotificationModel
-      .find()
+      .find(filter)
       .sort({ createdAt: -1 })
       .limit(perPage)
       .skip(perPage * (currentPage - 1))
       .select('-failedTokens'); // Exclude failed tokens from list view
 
-    const totalItems = await this.adminNotificationModel.countDocuments();
+    const totalItems = await this.adminNotificationModel.countDocuments(filter);
     const totalPages = Math.ceil(totalItems / perPage);
 
     return {

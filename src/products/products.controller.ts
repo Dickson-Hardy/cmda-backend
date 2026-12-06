@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -46,9 +47,13 @@ export class ProductsController {
     @UploadedFiles()
     files: { featuredImage?: Express.Multer.File[]; additionalImageFiles?: Express.Multer.File[] },
   ) {
+    const featuredImage = files?.featuredImage?.[0];
+    if (!featuredImage) {
+      throw new BadRequestException('Featured image is required');
+    }
     return this.productsService.create(createProductDto, {
-      featuredImage: files.featuredImage[0],
-      additionalImageFiles: files.additionalImageFiles || [],
+      featuredImage,
+      additionalImageFiles: files?.additionalImageFiles || [],
     });
   }
 

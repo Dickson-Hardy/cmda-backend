@@ -26,6 +26,14 @@ export class VolunteersController {
     return this.volunteersService.findAllJobs(query);
   }
 
+  @Get('jobs/stats')
+  @Roles(AllAdminRoles)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get volunteer jobs statistics (admin)' })
+  getJobStats() {
+    return this.volunteersService.getJobStats();
+  }
+
   @Get('jobs/:id')
   @Public()
   @ApiOperation({ summary: 'Get a single volunteer job by id' })
@@ -107,6 +115,14 @@ export class VolunteersController {
   @ApiOperation({ summary: 'Update a volunteer job (admin)' })
   updateJob(@Param('id') id: string, @Body() dto: UpdateVolunteerJobDto) {
     return this.volunteersService.updateJob(id, dto);
+  }
+
+  @Delete('jobs/:id')
+  @Roles(AllAdminRoles)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Delete a volunteer job (admin)' })
+  deleteJob(@Param('id') id: string) {
+    return this.volunteersService.deleteJob(id);
   }
 
   @Post('jobs/:jobId/shifts')

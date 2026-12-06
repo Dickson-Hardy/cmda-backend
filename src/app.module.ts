@@ -42,6 +42,7 @@ import { MonitoringModule } from './monitoring/monitoring.module';
 import { ZelleModule } from './zelle/zelle.module';
 import { SupportModule } from './support/support.module';
 import { DispatchIntegrationModule } from './dispatch-integration/dispatch-integration.module';
+import { ReceiptSettingsModule } from './receipt-settings/receipt-settings.module';
 
 @Module({
   imports: [
@@ -100,6 +101,7 @@ import { DispatchIntegrationModule } from './dispatch-integration/dispatch-integ
     ServiceSubscriptionsModule,
     ChaptersModule,
     CommentsReactionsModule,
+    ReceiptSettingsModule,
   ],
   controllers: [AppController],
   providers: [
