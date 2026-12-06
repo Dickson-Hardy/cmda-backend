@@ -48,14 +48,29 @@ export class BackupController {
 
     if (!fileStream) {
       return res.status(404).json({
-        message: 'Backup not found',
+        message: 'Backup not found or unavailable from storage',
         success: false,
       });
     }
 
+    const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const downloadFilename = safeName.endsWith('.zip') ? safeName : `${safeName}.zip`;
+
     res.set({
       'Content-Type': 'application/zip',
-      'Content-Disposition': `attachment; filename="${filename}.zip"`,
+      'Content-Disposition': `attachment; filename="${downloadFilename}"`,
+      'Cache-Control': 'no-store',
+    });
+
+    fileStream.on('error', (err) => {
+      if (!res.headersSent) {
+        res.status(502).json({
+          message: `Failed to stream backup: ${err.message}`,
+          success: false,
+        });
+      } else {
+        res.end();
+      }
     });
 
     fileStream.pipe(res);

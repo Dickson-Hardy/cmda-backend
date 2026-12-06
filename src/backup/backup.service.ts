@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { v2 as cloudinary } from 'cloudinary';
 import * as archiver from 'archiver';
+import * as http from 'http';
 import * as https from 'https';
 import { Readable } from 'stream';
 
@@ -253,27 +254,77 @@ export class BackupService {
   }
 
   /**
+   * Look up a backup by filename (refreshing from Cloudinary if missing from in-memory cache)
+   */
+  private async findBackupByFilename(filename: string) {
+    const normalize = (name: string) => name.replace(/\.zip$/i, '');
+    const target = normalize(filename);
+
+    const match = () =>
+      this.backupsMetadata.find(
+        (b) => b.filename === filename || normalize(b.filename) === target,
+      );
+
+    let backup = match();
+    if (!backup) {
+      await this.loadBackupsFromCloudinary();
+      backup = match();
+    }
+    return backup || null;
+  }
+
+  /**
    * Download a backup file from Cloudinary
    */
   async downloadBackup(filename: string): Promise<Readable | null> {
     try {
-      // Find backup in metadata
-      const backup = this.backupsMetadata.find((b) => b.filename === filename);
+      const backup = await this.findBackupByFilename(filename);
 
       if (!backup) {
+        this.logger.warn(`Backup not found for download: ${filename}`);
         return null;
       }
 
-      // Generate a signed URL with 1 hour expiration
+      const candidateUrls: string[] = [];
+      if (backup.cloudinaryUrl) {
+        candidateUrls.push(backup.cloudinaryUrl);
+      }
+
+      // Signed API download URL works even when Cloudinary blocks unauthenticated raw/archive URLs
+      try {
+        const apiDownloadUrl = cloudinary.utils.private_download_url(backup.cloudinaryId, '', {
+          resource_type: 'raw',
+          type: 'upload',
+          attachment: true,
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+        });
+        if (apiDownloadUrl) candidateUrls.push(apiDownloadUrl);
+      } catch (err) {
+        this.logger.warn(`Could not build Cloudinary private_download_url: ${err.message}`);
+      }
+
       const signedUrl = cloudinary.url(backup.cloudinaryId, {
         resource_type: 'raw',
         sign_url: true,
         secure: true,
         type: 'upload',
       });
+      if (signedUrl) candidateUrls.push(signedUrl);
 
-      // Fetch and stream the file
-      return await this.streamFromUrl(signedUrl);
+      let lastError: Error | null = null;
+      for (const url of candidateUrls) {
+        try {
+          return await this.streamFromUrl(url);
+        } catch (err) {
+          lastError = err instanceof Error ? err : new Error(String(err));
+          this.logger.warn(`Backup download attempt failed (${lastError.message}); trying fallback`);
+        }
+      }
+
+      this.logger.error(
+        `All Cloudinary download attempts failed for ${filename}: ${lastError?.message || 'unknown error'}`,
+      );
+      return null;
     } catch (error) {
       this.logger.error(`Failed to download backup: ${error.message}`);
       return null;
@@ -281,16 +332,32 @@ export class BackupService {
   }
 
   /**
-   * Stream a file from a URL
+   * Stream a file from a URL (follows up to 5 HTTP redirects)
    */
-  private async streamFromUrl(url: string): Promise<Readable> {
+  private async streamFromUrl(url: string, redirectsLeft = 5): Promise<Readable> {
     return new Promise((resolve, reject) => {
-      https
+      const client = url.startsWith('http://') ? http : https;
+      client
         .get(url, (response) => {
-          if (response.statusCode === 200) {
+          const status = response.statusCode || 0;
+          if ([301, 302, 303, 307, 308].includes(status) && response.headers.location) {
+            response.resume();
+            if (redirectsLeft <= 0) {
+              reject(new Error('Too many redirects while downloading backup'));
+              return;
+            }
+            const nextUrl = new URL(response.headers.location, url).toString();
+            this.streamFromUrl(nextUrl, redirectsLeft - 1)
+              .then(resolve)
+              .catch(reject);
+            return;
+          }
+
+          if (status === 200) {
             resolve(response);
           } else {
-            reject(new Error(`Failed to download file: ${response.statusCode}`));
+            response.resume();
+            reject(new Error(`Failed to download file: HTTP ${status}`));
           }
         })
         .on('error', reject);
@@ -302,8 +369,7 @@ export class BackupService {
    */
   async deleteBackup(filename: string): Promise<boolean> {
     try {
-      // Find backup in metadata
-      const backup = this.backupsMetadata.find((b) => b.filename === filename);
+      const backup = await this.findBackupByFilename(filename);
 
       if (!backup) {
         return false;
@@ -313,9 +379,11 @@ export class BackupService {
       await cloudinary.uploader.destroy(backup.cloudinaryId, { resource_type: 'raw' });
 
       // Remove from metadata
-      this.backupsMetadata = this.backupsMetadata.filter((b) => b.filename !== filename);
+      this.backupsMetadata = this.backupsMetadata.filter(
+        (b) => b.cloudinaryId !== backup.cloudinaryId,
+      );
 
-      this.logger.log(`Backup deleted from Cloudinary: ${filename}`);
+      this.logger.log(`Backup deleted from Cloudinary: ${backup.filename}`);
       return true;
     } catch (error) {
       this.logger.error(`Failed to delete backup: ${error.message}`);
