@@ -1,4 +1,4 @@
-import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsIn, IsOptional, IsString } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRole } from '../user.constant';
 
@@ -31,4 +31,12 @@ export class UserPaginationQueryDto {
   @IsOptional()
   @IsString()
   region?: string;
+
+  @ApiPropertyOptional({
+    description: 'When "true", only members with a status, newest status first',
+    enum: ['true', 'false'],
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  withStatus?: string;
 }

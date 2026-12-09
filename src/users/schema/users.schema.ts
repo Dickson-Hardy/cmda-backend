@@ -52,6 +52,16 @@ export class User extends Document {
   @Prop()
   bio?: string;
 
+  // Short member status shown to the community (like a "what's on your mind" line)
+  @Prop({ maxlength: 140 })
+  statusText?: string;
+
+  @Prop()
+  statusUpdatedAt?: Date;
+
+  @Prop()
+  statusExpiresAt?: Date;
+
   @Prop()
   gender: UserGender;
 

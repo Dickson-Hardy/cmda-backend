@@ -26,6 +26,7 @@ import { UpdateMemberDto } from './dto/update-member.dto';
 import * as bcrypt from 'bcryptjs';
 import { EventAudience } from '../events/events.constant';
 import { escapeRegex } from '../_common/escape-regex.util';
+import { activeStatusFilter, isStatusExpired } from './status-expiry';
 import { AdminRole, AllAdminRoles } from '../admin/admin.constant';
 import { IJwtPayload } from '../_global/interface/jwt-payload';
 
@@ -66,10 +67,15 @@ export class UsersService {
     }
     if (role) searchCriteria.role = role;
     if (region) searchCriteria.region = region;
+    const withStatus = query.withStatus === 'true';
+    if (withStatus) {
+      searchCriteria.statusText = { $nin: [null, ''] };
+      searchCriteria.$and = [activeStatusFilter()];
+    }
 
     const users = await this.userModel
       .find(searchCriteria)
-      .sort({ createdAt: -1 })
+      .sort(withStatus ? { statusUpdatedAt: -1 } : { createdAt: -1 })
       .limit(perPage)
       .skip(perPage * (currentPage - 1))
       .lean();
@@ -80,7 +86,9 @@ export class UsersService {
       success: true,
       message: 'Users fetched successfully',
       data: {
-        items: isAdmin ? users : users.map((user) => this.hideContactDetails(user)),
+        items: users.map((user) =>
+          isAdmin ? this.stripSecrets(user) : this.hideContactDetails(user),
+        ),
         meta: { currentPage, itemsPerPage: perPage, totalItems, totalPages },
       },
     };
@@ -207,13 +215,36 @@ export class UsersService {
       data:
         AllAdminRoles.includes(requester.role as AdminRole) ||
         user._id.toString() === requester.id
-          ? user
+          ? this.stripSecrets(user)
           : this.hideContactDetails(user),
     };
   }
 
+  // Lean queries skip the schema's toJSON transform, so credentials must be removed here.
+  private stripSecrets<T extends Record<string, any>>(user: T): T {
+    const {
+      password: _password,
+      passwordResetToken: _passwordResetToken,
+      passwordResetTokenExpires: _passwordResetTokenExpires,
+      verificationCode: _verificationCode,
+      verificationCodeExpires: _verificationCodeExpires,
+      refreshSessions: _refreshSessions,
+      tokenVersion: _tokenVersion,
+      dispatchLastFeedbackSequence: _dispatchLastFeedbackSequence,
+      dispatchConsentFeedbackSequence: _dispatchConsentFeedbackSequence,
+      dispatchConsentChangedAt: _dispatchConsentChangedAt,
+      ...safe
+    } = user;
+    if (isStatusExpired(safe)) {
+      delete (safe as any).statusText;
+      delete (safe as any).statusUpdatedAt;
+      delete (safe as any).statusExpiresAt;
+    }
+    return safe as T;
+  }
+
   private hideContactDetails<T extends Record<string, any>>(user: T): Omit<T, 'email' | 'phone'> {
-    const { email: _email, phone: _phone, ...publicProfile } = user;
+    const { email: _email, phone: _phone, ...publicProfile } = this.stripSecrets(user);
     return publicProfile;
   }
 

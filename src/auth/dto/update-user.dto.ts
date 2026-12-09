@@ -1,5 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, IsEnum, IsNumberString, IsDateString, IsIn } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsEnum,
+  IsNumberString,
+  IsDateString,
+  IsIn,
+  MaxLength,
+} from 'class-validator';
 import { UserGender } from '../../users/user.constant';
 import { INCOME_BRACKETS } from '../../subscriptions/subscription.constant';
 
@@ -36,6 +44,24 @@ export class UpdateUserDto {
   @IsOptional()
   @IsString()
   bio?: string;
+
+  @ApiPropertyOptional({
+    example: 'Serving at the Ikorodu outreach this weekend',
+    description: 'Short status shown to other members. Send an empty string to clear it.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(140)
+  statusText?: string;
+
+  @ApiPropertyOptional({
+    example: 'today',
+    enum: ['today', 'week', 'never'],
+    description: 'When the status should disappear. Only used together with statusText. Default: never.',
+  })
+  @IsOptional()
+  @IsIn(['today', 'week', 'never'])
+  statusClearAfter?: 'today' | 'week' | 'never';
 
   @ApiPropertyOptional({ example: UserGender.MALE, description: "User's gender", enum: UserGender })
   @IsOptional()

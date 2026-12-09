@@ -28,6 +28,7 @@ import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { Admin } from '../admin/admin.schema';
 import { AdminRole, AllAdminRoles } from '../admin/admin.constant';
 import { IJwtPayload } from '../_global/interface/jwt-payload';
+import { isStatusExpired, statusExpiry } from '../users/status-expiry';
 import { createHash, randomUUID } from 'crypto';
 import { escapeRegex } from '../_common/escape-regex.util';
 
@@ -184,6 +185,12 @@ export class AuthService {
 
   async getProfile(id: string): Promise<ISuccessResponse> {
     const user = await this.userModel.findById(id).populate('eventsRegistered', '_id, name');
+    if (user && isStatusExpired(user)) {
+      // Hide in the response only; the next status update overwrites it.
+      user.statusText = undefined;
+      user.statusUpdatedAt = undefined;
+      user.statusExpiresAt = undefined;
+    }
     return {
       success: true,
       message: 'Profile fetched successfully',
@@ -218,6 +225,16 @@ export class AuthService {
       yearsOfExperience,
       ...otherUpdateData
     } = updateProfileDto;
+    const { statusClearAfter } = otherUpdateData;
+    delete otherUpdateData.statusClearAfter;
+    if (otherUpdateData.statusText !== undefined) {
+      const statusText = String(otherUpdateData.statusText).trim();
+      otherUpdateData.statusText = statusText;
+      (otherUpdateData as any).statusUpdatedAt = statusText ? new Date() : null;
+      (otherUpdateData as any).statusExpiresAt = statusText
+        ? statusExpiry(statusClearAfter)
+        : null;
+    }
     if (typeof otherUpdateData.socials === 'string') {
       try {
         otherUpdateData.socials = JSON.parse(otherUpdateData.socials);
