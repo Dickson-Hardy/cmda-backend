@@ -164,7 +164,10 @@ export class ChatsService {
 
     if (AllAdminRoles.includes(user.role as AdminRole)) {
       // mark all recieved messages from chatWith as read here
-      await this.messageModel.updateMany({ sender: chatWithId, receiver: 'admin' }, { read: true });
+      await this.messageModel.updateMany(
+        { sender: chatWithId, receiver: 'admin', read: false },
+        { read: true, readAt: new Date() },
+      );
       const adminCriteria = {
         $or: [
           { sender: 'admin', receiver: chatWithId },
@@ -180,7 +183,10 @@ export class ChatsService {
         .lean();
     } else {
       // mark all recieved messages from chatWith as read here
-      await this.messageModel.updateMany({ sender: chatWithId, receiver: user.id }, { read: true });
+      await this.messageModel.updateMany(
+        { sender: chatWithId, receiver: user.id, read: false },
+        { read: true, readAt: new Date() },
+      );
       // user
       const userCriteria = {
         $or: [

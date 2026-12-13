@@ -10,7 +10,7 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { Message } from './schema/message.schema';
-import { Connection, Model } from 'mongoose';
+import { Connection, Model, Types } from 'mongoose';
 import { ChatLog } from './schema/chat-log.schema';
 import { User } from '../users/schema/users.schema';
 import { AuthService } from '../auth/auth.service';
@@ -60,6 +60,8 @@ export class ChatGateway implements OnGatewayConnection {
       this.metrics?.socketConnected();
       client.data.accessToken = token;
       await client.join(this.userRoom(this.chatIdentity(user)));
+      // Anything sent while this member was offline has now reached a device: second tick for the senders.
+      void this.markDeliveredOnConnect(this.chatIdentity(user)).catch(() => undefined);
       const expiresIn = Math.max(0, user.exp * 1000 - Date.now());
       client.data.expirationTimer = setTimeout(
         () => {
@@ -167,10 +169,133 @@ export class ChatGateway implements OnGatewayConnection {
       throw error;
     }
 
+    // Second tick straight away when the receiver has the app or website open somewhere.
+    if (await this.isOnline(receiver)) {
+      const deliveredAt = new Date();
+      await this.messageModel.updateOne({ _id: newMessage._id }, { $set: { deliveredAt } });
+      newMessage.deliveredAt = deliveredAt;
+    }
+
     this.emitToConversation(sender, receiver, newMessage);
     if (receiver !== 'admin') await this.rabbitMq?.publish('chat-outbox');
 
     return newMessage;
+  }
+
+  /** Typing indicator: forwarded to the other person only, never stored. */
+  @SubscribeMessage('typing')
+  async handleTyping(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() data: { to?: string; isTyping?: boolean },
+  ) {
+    const user = client.data.user;
+    if (!user) throw new WsException('Authentication required');
+    const from = this.chatIdentity(user);
+    const to = this.parseChatPartner(data?.to);
+    if (!to || to === from || !this.withinRateLimit(`typing:${user.id}`, 40)) return { ok: false };
+    if (from !== 'admin' && to !== 'admin' && (await this.isBlocked(from, to))) return { ok: false };
+    this.server.to(this.userRoom(to)).emit('typing', { from, isTyping: data?.isTyping !== false });
+    return { ok: true };
+  }
+
+  /** The member is looking at the conversation: mark the other person's messages read. */
+  @SubscribeMessage('message:read')
+  async handleRead(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() data: { with?: string },
+  ) {
+    const user = await this.requireSocketUser(client);
+    const other = this.parseChatPartner(data?.with);
+    if (!other || !this.withinRateLimit(`read:${user.id}`, 120)) return { ok: false };
+    const count = await this.markConversationRead(this.chatIdentity(user), other);
+    return { ok: true, count };
+  }
+
+  /** The chat identity for a signed-in user: admins share the "admin" inbox. */
+  identityOf(user: IJwtPayload): string {
+    return this.chatIdentity(user);
+  }
+
+  /**
+   * Marks every unread message from `other` to `reader` as read, then tells `other` (blue ticks)
+   * and the reader's other devices (so their unread badges clear). Returns how many were marked.
+   */
+  async markConversationRead(reader: string, other: string): Promise<number> {
+    if (!this.parseChatPartner(other) || reader === other) return 0;
+    const unread = await this.messageModel
+      .find({ sender: other, receiver: reader, read: false })
+      .select('_id')
+      .limit(1000)
+      .lean();
+    if (!unread.length) return 0;
+    const ids = unread.map((message) => message._id);
+    const at = new Date();
+    await this.messageModel.updateMany({ _id: { $in: ids } }, { $set: { read: true, readAt: at } });
+    await this.messageModel.updateMany(
+      { _id: { $in: ids }, deliveredAt: null },
+      { $set: { deliveredAt: at } },
+    );
+    this.emitStatus(other, reader, ids, 'read', at);
+    this.server?.to(this.userRoom(reader)).emit('conversation:read', { with: other });
+    return ids.length;
+  }
+
+  private async markDeliveredOnConnect(identity: string) {
+    const pending = await this.messageModel
+      .find({ receiver: identity, read: false, deliveredAt: null })
+      .select('_id sender')
+      .limit(1000)
+      .lean();
+    if (!pending.length) return;
+    const at = new Date();
+    await this.messageModel.updateMany(
+      { _id: { $in: pending.map((message) => message._id) } },
+      { $set: { deliveredAt: at } },
+    );
+    const bySender = new Map<string, unknown[]>();
+    for (const message of pending) {
+      const sender = String(message.sender);
+      bySender.set(sender, [...(bySender.get(sender) || []), message._id]);
+    }
+    bySender.forEach((ids, sender) => this.emitStatus(sender, identity, ids, 'delivered', at));
+  }
+
+  /** Tells the original sender that some of their messages were delivered or read. */
+  private emitStatus(
+    sender: string,
+    receiver: string,
+    ids: unknown[],
+    status: 'delivered' | 'read',
+    at: Date,
+  ) {
+    this.server
+      ?.to(this.userRoom(sender))
+      .emit('message:status', { with: receiver, messageIds: ids.map(String), status, at });
+  }
+
+  private async isOnline(identity: string): Promise<boolean> {
+    if (!this.server) return false;
+    const sockets = await this.server.in(this.userRoom(identity)).fetchSockets();
+    return sockets.length > 0;
+  }
+
+  private async isBlocked(a: string, b: string): Promise<boolean> {
+    return Boolean(
+      await this.chatBlockModel.exists({
+        $or: [
+          { blocker: a, blocked: b },
+          { blocker: b, blocked: a },
+        ],
+      }),
+    );
+  }
+
+  /** "admin" or a valid user id; anything else is ignored. */
+  private parseChatPartner(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    const id = value.trim();
+    if (id === 'admin') return id;
+    return Types.ObjectId.isValid(id) && /^[a-f\d]{24}$/i.test(id) ? id : null;
   }
 
   //  admin sending broadcast message to selected users
@@ -279,6 +404,18 @@ export class ChatGateway implements OnGatewayConnection {
     let target = this.server.to(this.userRoom(sender));
     if (receiver !== sender) target = target.to(this.userRoom(receiver));
     target.emit(`newMessage_${[sender, receiver].sort().join('_')}`, message);
+    // One app-wide event too, so contact lists and unread badges update live.
+    target.emit('message:new', message);
+  }
+
+  /** Soft rate limit for chatty events (typing, read receipts): drop instead of erroring. */
+  private withinRateLimit(key: string, limit: number): boolean {
+    const now = Date.now();
+    const attempts = (this.messageRateLimits.get(key) || []).filter((t) => t > now - 60_000);
+    if (attempts.length >= limit) return false;
+    attempts.push(now);
+    this.messageRateLimits.set(key, attempts);
+    return true;
   }
 
   private assertRateLimit(key: string, limit: number) {

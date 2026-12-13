@@ -122,4 +122,71 @@ describe('ChatGateway security boundaries', () => {
       isBanned: { $ne: true },
     });
   });
+
+  describe('typing and read receipts', () => {
+    const A = '507f1f77bcf86cd799439011';
+    const B = '507f1f77bcf86cd799439022';
+    const roomsServer = () => {
+      const emits: Array<{ room: string; event: string; payload: any }> = [];
+      return {
+        emits,
+        server: {
+          to: (room: string) => ({ emit: (event: string, payload: any) => emits.push({ room, event, payload }) }),
+        },
+      };
+    };
+
+    it('forwards typing only to the other member', async () => {
+      const chatBlockModel = { exists: jest.fn().mockResolvedValue(false) };
+      const gateway = new ChatGateway({} as any, {} as any, {} as any, chatBlockModel as any, {} as any, {} as any, {} as any);
+      const { emits, server } = roomsServer();
+      (gateway as any).server = server;
+      const client: any = { data: { user: { id: A, role: UserRole.DOCTOR } } };
+
+      await expect(gateway.handleTyping(client, { to: B, isTyping: true })).resolves.toEqual({ ok: true });
+      expect(emits).toEqual([{ room: `user:${B}`, event: 'typing', payload: { from: A, isTyping: true } }]);
+    });
+
+    it('does not forward typing to a blocked member or an invalid id', async () => {
+      const chatBlockModel = { exists: jest.fn().mockResolvedValue(true) };
+      const gateway = new ChatGateway({} as any, {} as any, {} as any, chatBlockModel as any, {} as any, {} as any, {} as any);
+      const { emits, server } = roomsServer();
+      (gateway as any).server = server;
+      const client: any = { data: { user: { id: A, role: UserRole.DOCTOR } } };
+
+      await expect(gateway.handleTyping(client, { to: B })).resolves.toEqual({ ok: false });
+      await expect(gateway.handleTyping(client, { to: '$where' })).resolves.toEqual({ ok: false });
+      expect(emits).toHaveLength(0);
+    });
+
+    it('marks unread messages read and tells the sender which ones', async () => {
+      const lean = jest.fn().mockResolvedValue([{ _id: 'm1' }, { _id: 'm2' }]);
+      const messageModel = {
+        find: jest.fn().mockReturnValue({ select: () => ({ limit: () => ({ lean }) }) }),
+        updateMany: jest.fn().mockResolvedValue({}),
+      };
+      const gateway = new ChatGateway(messageModel as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+      const { emits, server } = roomsServer();
+      (gateway as any).server = server;
+
+      await expect(gateway.markConversationRead(B, A)).resolves.toBe(2);
+      expect(messageModel.find).toHaveBeenCalledWith({ sender: A, receiver: B, read: false });
+      const status = emits.find((e) => e.event === 'message:status');
+      expect(status?.room).toBe(`user:${A}`);
+      expect(status?.payload).toEqual(expect.objectContaining({ with: B, messageIds: ['m1', 'm2'], status: 'read' }));
+      expect(emits.find((e) => e.event === 'conversation:read')?.room).toBe(`user:${B}`);
+    });
+
+    it('does nothing when there is nothing unread', async () => {
+      const messageModel = {
+        find: jest.fn().mockReturnValue({ select: () => ({ limit: () => ({ lean: jest.fn().mockResolvedValue([]) }) }) }),
+        updateMany: jest.fn(),
+      };
+      const gateway = new ChatGateway(messageModel as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+      (gateway as any).server = roomsServer().server;
+
+      await expect(gateway.markConversationRead(B, A)).resolves.toBe(0);
+      expect(messageModel.updateMany).not.toHaveBeenCalled();
+    });
+  });
 });

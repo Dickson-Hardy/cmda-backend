@@ -40,11 +40,13 @@ export class ChatsController {
   @ApiOperation({ summary: 'Fetch previous chats between current user and user with param id' })
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Page number (default: 1)' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Messages per page (default: 50)' })
-  getChatHistory(
+  async getChatHistory(
     @Req() req: { user: IJwtPayload },
     @Param('id') chatWith: string,
     @Query() query: ChatHistoryQueryDto,
   ) {
+    // Opening a conversation reads it: mark the other person's messages read and tell them (blue ticks).
+    await this.chatGateway.markConversationRead(this.chatGateway.identityOf(req.user), chatWith);
     return this.chatsService.getChatHistory(req.user, chatWith, query.page, query.limit);
   }
 

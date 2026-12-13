@@ -17,6 +17,14 @@ export class Message extends Document {
 
   @Prop({ default: false, index: true })
   read: boolean;
+
+  /** When the message reached one of the receiver's connected devices (second tick). */
+  @Prop({ type: Date, default: null })
+  deliveredAt?: Date | null;
+
+  /** When the receiver opened the conversation and saw it (blue ticks). */
+  @Prop({ type: Date, default: null })
+  readAt?: Date | null;
 }
 
 export const MessageSchema = SchemaFactory.createForClass(Message);
